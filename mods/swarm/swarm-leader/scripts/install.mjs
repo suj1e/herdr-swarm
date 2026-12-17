@@ -53,8 +53,13 @@ for (const name of files) {
     continue;
   }
   if (dryRun) {
-    console.log(`~ ${name}（${exists ? '会覆盖' : '会新建'}）`);
+    console.log(`~ ${name}（${exists ? '会备份后覆盖' : '会新建'}）`);
     continue;
+  }
+  if (exists) {
+    const bak = `${dest}.bak-${Date.now()}`;
+    fs.copyFileSync(dest, bak);
+    console.log(`↩ ${name} 已备份到 ${bak}`);
   }
   fs.writeFileSync(dest, body);
   console.log(`+ ${name}（${exists ? '已覆盖' : '已新建'}）`);

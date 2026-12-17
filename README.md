@@ -90,9 +90,9 @@ Clicking the **swarm** entry in the sidebar follows this order:
    - macOS / Linux: `sh -c` with `mkdir -p` + `cp`; same file list and seeding rule.
    - Existing extra files in `~/herdr-swarm-leader` are never deleted. `LESSONS.md` is never overwritten once present.
 3. Copy `templates/worker.md` from the bundled source into herdr-core's templates directory:
-   - Windows: `%APPDATA%\herdr-core\templates\worker.md` (resolved with PowerShell `[Environment]::GetFolderPath('ApplicationData')`, falling back to `~/AppData/Roaming`).
-   - macOS / Linux: `~/.config/herdr-core/templates/worker.md`.
-   This overwrites the target `worker.md` with the bundled template; back up a customized worker template first if needed.
+   - Windows: `%APPDATA%\herdr-core\templates\worker.md` (resolved with PowerShell `[Environment]::GetFolderPath('ApplicationData')`, falling back to `~/AppData/Roaming`; `XDG_CONFIG_HOME` takes precedence when set).
+   - macOS / Linux: `${XDG_CONFIG_HOME:-~/.config}/herdr-core/templates/worker.md`.
+   If the target `worker.md` already exists with different contents, it is backed up to `worker.md.bak-<timestamp>` beside it before being replaced (and the copy is aborted if the backup fails).
 4. Return failure if any copy/install step fails; the entry then shows a toast and does not open the picker.
 
 **Manual sync / updating:**
@@ -114,8 +114,8 @@ Clicking the **swarm** entry in the sidebar follows this order:
 
 - The **swarm** page uses a native tab titled `swarm` with the shipped `sheet-tabs` tab bar. Herdr mod panes expose no `program.icon` and `tab.new` / `mod.json` have no tab-icon field, so the tab intentionally has no custom icon.
 - Sync runs only in branch 2 (no leader space yet) on entry click. Existing leader spaces do not auto-sync on entry; update manually as above.
-- The bundled `worker.md` overwrites `<herdr-core>/templates/worker.md`.
-- Unix template path assumes `~/.config/herdr-core/templates` (per the bundled kit's convention); Windows resolves `%APPDATA%` via PowerShell.
+- The bundled `worker.md` replaces `<herdr-core>/templates/worker.md` when contents differ; the previous file is first copied to `worker.md.bak-<timestamp>` in the same directory.
+- Template directory resolution matches `scripts/install.mjs`: `XDG_CONFIG_HOME` wins when set; otherwise Windows resolves `%APPDATA%` via PowerShell and Unix uses `~/.config/herdr-core/templates`.
 - `syncLeader` needs `readTextFile` + `exec` with PowerShell on Windows or `sh`/`cp` on macOS/Linux. If all leader-space candidates are closed or moved away, the entry will sync again and open the picker.
 - Picker lists only agents that `knownAgents()` reports as installed; detection is cached in shared state `swarm.agents` while the app runs/changes.
 - Page layout targets desktop pane sizes; very small panes clamp the scale at 0.45.

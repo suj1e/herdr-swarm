@@ -184,15 +184,21 @@ let templatesDirCache = null;
 async function coreTemplatesDir() {
   if (templatesDirCache) return templatesDirCache;
   const plat = window()?.platform || "";
+  // XDG_CONFIG_HOME 优先（与 scripts/install.mjs 保持一致），未设置再回退各平台默认目录
   if (plat === "windows") {
     try {
-      const r = await exec("powershell", ["-NoProfile", "-Command", "[Environment]::GetFolderPath('ApplicationData')"], { timeout: 8000 });
+      const r = await exec("powershell", ["-NoProfile", "-Command", "if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { [Environment]::GetFolderPath('ApplicationData') }"], { timeout: 8000 });
       const base = (r.stdout || "").trim();
       if (r.code === 0 && base) { templatesDirCache = base.replace(/[\\/]+$/, "") + "/herdr-core/templates"; return templatesDirCache; }
     } catch {}
     templatesDirCache = home().replace(/[\\/]+$/, "") + "/AppData/Roaming/herdr-core/templates";
     return templatesDirCache;
   }
+  try {
+    const r = await exec("sh", ["-c", "printf %s \"${XDG_CONFIG_HOME:-$HOME/.config}\""], { timeout: 4000 });
+    const base = (r.stdout || "").trim();
+    if (r.code === 0 && base) { templatesDirCache = base.replace(/[\\/]+$/, "") + "/herdr-core/templates"; return templatesDirCache; }
+  } catch {}
   templatesDirCache = home().replace(/[\\/]+$/, "") + "/.config/herdr-core/templates";
   return templatesDirCache;
 }
@@ -235,13 +241,21 @@ async function installWorkerTemplate(src, templatesDir) {
   if (body === null) return false;
   const cur = await readTextFile(dstFile);
   if (cur === body) return true;
+  // 覆盖前先备份已有 worker.md（若目标存在但内容不同），备份失败则不覆盖
+  const bakFile = dstFile + ".bak-" + Date.now();
   const plat = window()?.platform || "";
   if (plat === "windows") {
-    const cmd = `New-Item -ItemType Directory -Force -Path '${psq(templatesDir)}' | Out-Null; Copy-Item -LiteralPath '${psq(srcFile)}' -Destination '${psq(dstFile)}' -Force`;
+    const cmd = [
+      "$ErrorActionPreference='Stop'",
+      `New-Item -ItemType Directory -Force -Path '${psq(templatesDir)}' | Out-Null`,
+      `if (Test-Path -LiteralPath '${psq(dstFile)}') { Copy-Item -LiteralPath '${psq(dstFile)}' -Destination '${psq(bakFile)}' -Force }`,
+      `Copy-Item -LiteralPath '${psq(srcFile)}' -Destination '${psq(dstFile)}' -Force`,
+    ].join("; ");
     const r = await exec("powershell", ["-NoProfile", "-Command", cmd], { timeout: 12000 });
     return r.code === 0;
   }
-  const r = await exec("sh", ["-c", `mkdir -p ${shq(templatesDir)} && cp ${shq(srcFile)} ${shq(dstFile)}`], { timeout: 12000 });
+  const cmd = `mkdir -p ${shq(templatesDir)} && { [ ! -f ${shq(dstFile)} ] || cp ${shq(dstFile)} ${shq(bakFile)}; } && cp ${shq(srcFile)} ${shq(dstFile)}`;
+  const r = await exec("sh", ["-c", cmd], { timeout: 12000 });
   return r.code === 0;
 }
 

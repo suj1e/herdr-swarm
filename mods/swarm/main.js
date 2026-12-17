@@ -283,6 +283,7 @@ export default class Swarm extends View {
     this.filter = "all";
     this.fetching = false;
     this.opening = false;
+    this.following = null;
     this.hcMap = {};
     this.detailMap = {};
     if (this.isPicker) {
@@ -360,6 +361,7 @@ export default class Swarm extends View {
     const matched = findLeaderSpaces();
     if (matched.length > 0) {
       const sp = matched.find((s) => s.active) || matched.find((s) => spaceSwarmTab(s)) || matched[0];
+      markLeaderSpace(sp.id);
       run("space.select", { id: sp.id });
       const tabId = spaceSwarmTab(sp);
       if (tabId) run("tab.select", { id: tabId });
@@ -388,30 +390,100 @@ export default class Swarm extends View {
       }
     });
   }
-  // picker 选 agent：新 space(cwd=~/herdr-swarm-leader, 首 tab=agent) + 同 space 的 swarm page tab（focus 留在 agent tab）
-  chooseAgent(a, cx) {
+  // picker 选 agent：登记 pendingCreate → 新 space(cwd=~/herdr-swarm-leader, 首 tab=agent)；
+  // 由常驻的侧栏 entry copy 在 render 中接管后续：等新 space 进入模型 → 标记 → 建 swarm page tab（带重试/校验）。
+  chooseAgent(a) {
     const overlay = props()?.overlay;
     const dir = leaderDir();
-    const before = new Set((spaces() || []).map((s) => s.id));
-    // 先挂 owner:null 任务（picker overlay 关闭后仍存活），再建 space，等新 space 进入 live 模型后加 swarm page tab
+    const before = (spaces() || []).map((s) => s.id);
     try {
-      cx.spawn(async (c) => {
-        let spaceId = null;
-        for (let i = 0; i < 40; i++) {
-          const sp = spaces() || [];
-          const fresh = sp.find((s) => !before.has(s.id));
-          if (fresh) { spaceId = fresh.id; markLeaderSpace(spaceId); break; }
-          await c.sleep(75);
-        }
-        if (!spaceId) spaceId = focused()?.space || null;
-        if (spaceId) {
-          markLeaderSpace(spaceId);
-          run("tab.new", { space: spaceId, mod: "swarm", name: "swarm", props: { part: "page" }, focus: false });
-        }
-      }, { owner: null });
-    } catch (e) {}
+      setShared("swarm.pendingCreate", {
+        token: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2),
+        before,
+        dir,
+        at: Date.now(),
+      });
+    } catch {}
     run("space.new", { folder: dir, argv: a.run, tab: a.name, focus: true });
     if (overlay) closeOverlay(overlay);
+  }
+
+  // 入口 copy 持久存在；检测到 pendingCreate 就启动自己的任务（不依赖 picker overlay 生命周期）
+  followPendingIfNeeded(cx) {
+    if (checking()) return;
+    let p = null;
+    try { p = shared("swarm.pendingCreate"); } catch { return; }
+    if (!p || !p.token) return;
+    if (this.following === p.token) return;
+    this.following = p.token;
+    try {
+      cx.spawn(async (c) => { await this.followPending(c, p); });
+    } catch (e) {
+      this.following = null;
+      try { notify({ title: "swarm", body: "无法启动 swarm 标签页创建任务，请点击侧栏 swarm 入口重试", level: "warning", timeout: 5000 }); } catch {}
+    }
+  }
+
+  async followPending(c, p) {
+    try {
+      const dir = normPath(p.dir || leaderDir());
+      const before = new Set(Array.isArray(p.before) ? p.before : []);
+      let spaceId = null;
+      // space.new 后 spaces() 不一定立刻更新：轮询到带目标 folder 的新 space 出现（最多 ~15s）
+      for (let i = 0; i < 150; i++) {
+        const sp = spaces() || [];
+        const fresh = sp.find((s) => !before.has(s.id) && (s.machine == null || s.machine === "") && normPath(s.folder) === dir);
+        if (fresh) { spaceId = fresh.id; break; }
+        await c.sleep(100);
+      }
+      if (!spaceId) {
+        const sp = spaces() || [];
+        const cand = sp.find((s) => (s.machine == null || s.machine === "") && normPath(s.folder) === dir && s.active)
+          || sp.find((s) => (s.machine == null || s.machine === "") && normPath(s.folder) === dir);
+        if (cand) spaceId = cand.id;
+      }
+      if (!spaceId) {
+        notify({ title: "swarm", body: "未找到新建的 leader space，请点击侧栏 swarm 入口重试", level: "warning", timeout: 5000 });
+        return;
+      }
+      markLeaderSpace(spaceId);
+      const ok = await this.ensureSwarmTab(c, spaceId, false);
+      if (!ok) notify({ title: "swarm", body: "swarm 标签页创建失败，请点击侧栏 swarm 入口重试", level: "warning", timeout: 5000 });
+    } catch (e) {
+      try { notify({ title: "swarm", body: "创建 swarm 标签页时出错，请点击侧栏 swarm 入口重试", level: "warning", timeout: 5000 }); } catch {}
+    } finally {
+      this.following = null;
+      try {
+        const cur = shared("swarm.pendingCreate");
+        if (!cur || cur.token === p.token) setShared("swarm.pendingCreate", null);
+      } catch {}
+    }
+  }
+
+  // 建 swarm page tab 并校验；tab.new 可能因 space 刚建好尚不可结构操作而失败，重试且避免重复建 tab
+  async ensureSwarmTab(c, spaceId, focus) {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let sp = (spaces() || []).find((s) => s.id === spaceId);
+      if (!sp) { await c.sleep(120); continue; }
+      if (spaceSwarmTab(sp)) return true;
+      const beforeCount = (sp.tabs || []).length;
+      run("tab.new", { space: spaceId, mod: "swarm", name: "swarm", props: { part: "page" }, focus: !!focus });
+      await c.sleep(200);
+      sp = (spaces() || []).find((s) => s.id === spaceId);
+      if (!sp) continue;
+      if (spaceSwarmTab(sp)) return true;
+      if ((sp.tabs || []).length > beforeCount) {
+        // tab 已经出现，再等 panes() 数据补齐；避免重复 tab.new
+        for (let j = 0; j < 5; j++) {
+          await c.sleep(150);
+          sp = (spaces() || []).find((s) => s.id === spaceId);
+          if (sp && spaceSwarmTab(sp)) return true;
+        }
+        if ((sp?.tabs || []).some((t) => t.name === "swarm")) return true;
+      }
+      await c.sleep(120);
+    }
+    return false;
   }
   renderPicker(cx) {
     const t = theme();
@@ -419,7 +491,7 @@ export default class Swarm extends View {
     const installed = agents.filter((a) => a && a.installed);
     const row = (a, i) => h_flex().id("swarm-pick-" + a.key).h(31).px(9).gap(9).rounded(7).items_center().flex_none().cursor_pointer()
       .text_color(t.foreground).hover((s) => s.bg(t.selected))
-      .on_click((_e, cx) => { cx.stop_propagation(); this.chooseAgent(a, cx); })
+      .on_click((_e, cx) => { cx.stop_propagation(); this.chooseAgent(a); })
       .child(a.tint ? svg(a.icon).size(15).flex_none().text_color(t.foreground) : image(a.icon).w(15).h(15).flex_none())
       .child(div().flex_1().min_w(0).truncate().child(a.name || a.key))
       .child(div().text_size(11).text_color(t.dim).child(i < 9 ? String(i + 1) : ""));
@@ -432,7 +504,7 @@ export default class Swarm extends View {
         if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
         if (e.key === "escape") { const ov = props()?.overlay; if (ov) closeOverlay(ov); return; }
         const a = /^[1-9]$/.test(e.key) ? installed[Number(e.key) - 1] : null;
-        if (a) this.chooseAgent(a, cx);
+        if (a) this.chooseAgent(a);
       })
       .child(h_flex().px(9).pt(3).pb(5).items_center().gap(8)
         .child(div().flex_1().font_weight(600).text_color(t.foreground).child("选择 Agent 启动 leader 会话"))
@@ -696,6 +768,7 @@ export default class Swarm extends View {
   }
 
   renderEntry(cx) {
+    this.followPendingIfNeeded(cx);
     const t = theme();
     const side = findNode(layout(), "sidebar");
     const px = this.width != null ? this.width : (side?.size?.px ?? 268);

@@ -1,0 +1,14 @@
+# Herdr generates these next to a mod / layout; never commit them
+gpui-kit.d.ts
+jsconfig.json
+*.error
+layouts/.state/
+
+# Local / OS noise
+.DS_Store
+Thumbs.db
+node_modules/
+dist/
+*.log
+.idea/
+.vscode/

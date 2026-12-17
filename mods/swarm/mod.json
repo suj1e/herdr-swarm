@@ -1,0 +1,18 @@
+{
+  "place": "none",
+  "title": "swarm",
+  "overlay": {
+    "width": 904,
+    "height": 625
+  },
+  "palette": [
+    {
+      "title": "打开 swarm",
+      "command": "mod.open",
+      "args": {
+        "name": "swarm"
+      },
+      "words": "swarm 总览 leader worker 终端"
+    }
+  ]
+}

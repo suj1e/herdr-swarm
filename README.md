@@ -8,9 +8,8 @@ A Herdr layout + mod: a honeycomb overview of leader / worker agents as a **nati
 
 - **Layout** `layouts/swarm.json` — a personal clone of Herdr's `main` layout with:
   - a 31 px sidebar `swarm-entry` block (mod `swarm`), pixel-aligned with the shipped sidebar;
-  - the `tabs` block pointing to `mods/swarm-tabs/` so the **swarm** tab shows the hex icon before its title (all other tab-bar behavior is unchanged).
+  - the shipped `sheet-tabs` tab bar unchanged (the **swarm** page is a native tab titled `swarm`, without a custom icon).
 - **Mod** `mods/swarm/` — sidebar entry, the swarm tab page, the agent picker, and leader kit sync.
-- **Mod** `mods/swarm-tabs/` — a minimal personal clone of the shipped `sheet-tabs` mod. It adds one fallback: when a tab's pane is the `swarm` mod page, draw `mods/swarm/hex.svg` as the tab icon. (Herdr mod panes have `program: null`, and `tab.new` / `mod.json` have no tab-icon field, so the shipped tab bars cannot show an icon for a mod pane.)
 - **Bundled leader kit** `mods/swarm/swarm-leader/` — sanitized from an older leader kit: `AGENTS.md`, `LESSONS.md` (seed), `templates/worker.md`, `scripts/install.mjs`, `VERSION`. No personal paths, no `justfile`, no dangerous `git push` rule.
 - **Installer brief** `AGENTS.md` at the repo root for installing agents.
 - **Build brief** [`RECIPE.md`](RECIPE.md).
@@ -33,7 +32,7 @@ Send the repository link to a coding agent with this sentence (so it reads the r
 
 > 读 https://github.com/suj1e/herdr-swarm 里的 `AGENTS.md`，按说明自动完成安装。
 
-The installing agent copies the layout and both mod folders into Herdr's app home, runs `herdr-app check` on both mods, and switches to the `swarm` layout. No separate clone of a leader repo is needed; the leader kit ships inside `mods/swarm/swarm-leader/`.
+The installing agent copies the layout and the mod folder into Herdr's app home, runs `herdr-app check` on the mod, and switches to the `swarm` layout. No separate clone of a leader repo is needed; the leader kit ships inside `mods/swarm/swarm-leader/`.
 
 ### Manual install
 
@@ -42,16 +41,14 @@ The installing agent copies the layout and both mod folders into Herdr's app hom
    ```text
    layouts/swarm.json     ->  <app home>/layouts/swarm.json
    mods/swarm/            ->  <app home>/mods/swarm/       (including swarm-leader/)
-   mods/swarm-tabs/       ->  <app home>/mods/swarm-tabs/
    ```
 
-   Keep the folder names `swarm` and `swarm-tabs`; paths, palette command and assets rely on them.
+   Keep the mod folder name `swarm`; paths, palette command and assets rely on it.
 
 2. Validate and switch:
 
    ```sh
    herdr-app check "<app home>/mods/swarm"
-   herdr-app check "<app home>/mods/swarm-tabs"
    herdr-app do layout.switch --name swarm
    ```
 
@@ -115,7 +112,7 @@ Clicking the **swarm** entry in the sidebar follows this order:
 
 ## Limitations and risks
 
-- `swarm-tabs` is a clone of Herdr's `sheet-tabs`; if Herdr changes its tab bar internals, the clone may need updating. The only intentional difference is the `mod === "swarm"` hex-icon fallback.
+- The **swarm** page uses a native tab titled `swarm` with the shipped `sheet-tabs` tab bar. Herdr mod panes expose no `program.icon` and `tab.new` / `mod.json` have no tab-icon field, so the tab intentionally has no custom icon.
 - Sync runs only in branch 2 (no leader space yet) on entry click. Existing leader spaces do not auto-sync on entry; update manually as above.
 - The bundled `worker.md` overwrites `<herdr-core>/templates/worker.md`.
 - Unix template path assumes `~/.config/herdr-core/templates` (per the bundled kit's convention); Windows resolves `%APPDATA%` via PowerShell.

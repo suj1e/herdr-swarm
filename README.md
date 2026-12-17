@@ -1,90 +1,128 @@
 # swarm
 
-A Herdr layout + mod: a compact honeycomb overview of leader / worker agents, with native `terminal.peek` navigation.
+A Herdr layout + mod: a honeycomb overview of leader / worker agents as a **native tab page**, a sidebar **swarm** entry, and a starter flow for a new leader session using a bundled, sanitized leader kit (`swarm-leader`).
 
 ![swarm preview](preview.png)
 
-- **Layout**: `layouts/swarm.json` (a personal clone of Herdr's `main` with a 31px `swarm-entry` block in the sidebar).
-- **Mod**: `mods/swarm/` (`mod.json`, `main.js`, `hex.svg`).
-- **Build brief**: see [`RECIPE.md`](RECIPE.md).
+## What you get
+
+- **Layout** `layouts/swarm.json` — a personal clone of Herdr's `main` layout with:
+  - a 31 px sidebar `swarm-entry` block (mod `swarm`), pixel-aligned with the shipped sidebar;
+  - the `tabs` block pointing to `mods/swarm-tabs/` so the **swarm** tab shows the hex icon before its title (all other tab-bar behavior is unchanged).
+- **Mod** `mods/swarm/` — sidebar entry, the swarm tab page, the agent picker, and leader kit sync.
+- **Mod** `mods/swarm-tabs/` — a minimal personal clone of the shipped `sheet-tabs` mod. It adds one fallback: when a tab's pane is the `swarm` mod page, draw `mods/swarm/hex.svg` as the tab icon. (Herdr mod panes have `program: null`, and `tab.new` / `mod.json` have no tab-icon field, so the shipped tab bars cannot show an icon for a mod pane.)
+- **Bundled leader kit** `mods/swarm/swarm-leader/` — sanitized from an older leader kit: `AGENTS.md`, `LESSONS.md` (seed), `templates/worker.md`, `scripts/install.mjs`, `VERSION`. No personal paths, no `justfile`, no dangerous `git push` rule.
+- **Installer brief** `AGENTS.md` at the repo root for installing agents.
+- **Build brief** [`RECIPE.md`](RECIPE.md).
 
 ## Requirements
 
 - Herdr desktop app with mod support — tested with **Herdr 0.1.21**.
-- `herdr-core` CLI `hc` on `PATH` — tested with **hc 0.1.23**.
-- `hc` is used every 1.2s (`hc ls --json`, plus `hc get` for parented workers) to fill raw status / cwd / turn / creation time for terminals that Herdr's public `agents()` list does not expose.
+- `hc` (`herdr-core`) on `PATH` — tested with **hc 0.1.23**; used for status/cwd enrichment on the page.
+- For leader kit sync: PowerShell on Windows, `sh` + `cp` on macOS/Linux.
 
 ## Install
 
-1. Copy the layout and mod into Herdr's app home (`~/.config/herdr-app`, on Windows `%USERPROFILE%\.config\herdr-app`):
+### Recommended: give the link to an agent
+
+Send the repository link to a coding agent with this sentence (so it reads the root `AGENTS.md` and completes the install automatically):
+
+> Read `AGENTS.md` in https://github.com/suj1e/herdr-swarm and install it automatically.
+
+中文话术：
+
+> 读 https://github.com/suj1e/herdr-swarm 里的 `AGENTS.md`，按说明自动完成安装。
+
+The installing agent copies the layout and both mod folders into Herdr's app home, runs `herdr-app check` on both mods, and switches to the `swarm` layout. No separate clone of a leader repo is needed; the leader kit ships inside `mods/swarm/swarm-leader/`.
+
+### Manual install
+
+1. Copy into Herdr's app home (`~/.config/herdr-app`; on Windows `%USERPROFILE%\.config\herdr-app`):
 
    ```text
-   layouts/swarm.json     ->  ~/.config/herdr-app/layouts/swarm.json
-   mods/swarm/*           ->  ~/.config/herdr-app/mods/swarm/
+   layouts/swarm.json     ->  <app home>/layouts/swarm.json
+   mods/swarm/            ->  <app home>/mods/swarm/       (including swarm-leader/)
+   mods/swarm-tabs/       ->  <app home>/mods/swarm-tabs/
    ```
 
-   The mod folder **must** be named `swarm` (mod id, palette command and `mods/swarm/hex.svg` path rely on it).
+   Keep the folder names `swarm` and `swarm-tabs`; paths, palette command and assets rely on them.
 
-2. Validate the mod:
-
-   ```sh
-   herdr-app check ~/.config/herdr-app/mods/swarm
-   ```
-
-3. Switch to the layout:
+2. Validate and switch:
 
    ```sh
+   herdr-app check "<app home>/mods/swarm"
+   herdr-app check "<app home>/mods/swarm-tabs"
    herdr-app do layout.switch --name swarm
    ```
 
-   Or open the layout picker with `Ctrl+Shift+L` and choose **swarm**.
+   Or open the layout picker (`ctrl-shift-l`) and choose **swarm**.
 
-### Layout name conflict
+## Sidebar entry behavior
 
-If `~/.config/herdr-app/layouts/swarm.json` already exists, rename the file to any free name (for example `swarm2.json`) and use that name with `layout.switch`; the `swarm-entry` block id inside can stay unchanged.
+Clicking the **swarm** entry in the sidebar follows this order:
 
-### Alternative: clone `main` manually
+1. **A `~/herdr-swarm-leader` space already exists** — matched by the space's folder/cwd equal to `~/herdr-swarm-leader` (normalized, case-insensitive) or by the space id remembered in shared state `swarm.leaderSpaces` after this flow created it.
+   - Select that space (`space.select`).
+   - If the space already has a `mod === "swarm"` page tab, select it (`tab.select`).
+   - Otherwise create one in that space (`tab.new { space, mod: "swarm", name: "swarm", props: { part: "page" }, focus: true }`).
+   - **No agent picker and no sync are shown** in this branch.
+2. **No leader space exists** —
+   - Run `syncLeader` (see below).
+   - If sync fails: show a warning toast and stop; do not start a leader or open a picker.
+   - Otherwise open the native picker dialog listing **installed** agents from `knownAgents()` (cached in shared `swarm.agents`). Click a row or press its digit; `Esc` / **取消** closes it.
+   - Choosing an agent runs `space.new { folder: "~/herdr-swarm-leader", argv: agent.run, tab: agent.name, focus: true }`, records the new space id in `swarm.leaderSpaces`, then adds a `swarm` page tab in that space with `focus: false`. Focus stays on the agent tab so the person can start talking to the leader; the **swarm** tab sits beside it.
+3. **Command palette → “打开 swarm”** (`swarm.open`, delivered to the mod's `nextCommand()` loop): opens/switches the existing `swarm` page tab, preferring the current space then the first space that has one; if none exists, creates a page tab in the current space. It does not start the picker or sync.
 
-If you prefer not to copy the layout file:
+## Bundled `swarm-leader` and sync
 
-```sh
-herdr-app do layout.clone --name main --as swarm
-```
+`mods/swarm/swarm-leader/` contains:
 
-Then in `~/.config/herdr-app/layouts/swarm.json`, in the root `sidebar` column's `children`, insert this block **after `sidebar-top` and before `sidebar-lists`**:
+| File | Purpose |
+|---|---|
+| `VERSION` | Version marker (`1.0.0`). |
+| `AGENTS.md` | Leader rules (sanitized; generic examples; no auto `git push`). |
+| `LESSONS.md` | Seed lessons; copied **only when missing** in the target folder. |
+| `templates/worker.md` | Worker template; installed into herdr-core's templates directory. |
+| `scripts/install.mjs` | Optional standalone template installer. |
 
-```json
-{
-  "id": "swarm-entry",
-  "type": "block",
-  "size": { "px": 31 },
-  "content": { "mod": "swarm", "props": { "part": "entry" } }
-}
-```
+`syncLeader` runs only when the entry is clicked and **no leader space exists**:
 
-## Use
+1. Read source `VERSION` and target `~/herdr-swarm-leader/.swarm-leader-version` via `readTextFile`.
+2. If the marker differs from `VERSION` (or `AGENTS.md` is missing), copy managed files via `exec`:
+   - Windows: PowerShell `Copy-Item -Force` for `AGENTS.md`, `VERSION`, `templates/worker.md`, `scripts/install.mjs`; seed `LESSONS.md` only if absent; write `.swarm-leader-version`.
+   - macOS / Linux: `sh -c` with `mkdir -p` + `cp`; same file list and seeding rule.
+   - Existing extra files in `~/herdr-swarm-leader` are never deleted. `LESSONS.md` is never overwritten once present.
+3. Copy `templates/worker.md` from the bundled source into herdr-core's templates directory:
+   - Windows: `%APPDATA%\herdr-core\templates\worker.md` (resolved with PowerShell `[Environment]::GetFolderPath('ApplicationData')`, falling back to `~/AppData/Roaming`).
+   - macOS / Linux: `~/.config/herdr-core/templates/worker.md`.
+   This overwrites the target `worker.md` with the bundled template; back up a customized worker template first if needed.
+4. Return failure if any copy/install step fails; the entry then shows a toast and does not open the picker.
 
-- Click **⬡ swarm** at the top of the sidebar (folds to an icon in rail mode), or run the palette command **打开 swarm** (`Ctrl+Shift+P` / `Search or run`), or `herdr-app do mod.open --name swarm`.
-- The overlay shows:
-  - status filter chips: `all / working / blocked / done / idle / error` (counts exclude the leader),
-  - the leader as a large center hexagon,
-  - workers grouped by project on a honeycomb background with task pills and project names,
-  - real parent → child links with flow dots and elapsed dispatch time,
-  - Herdr theme colors for background, node rings/badges and text; working nodes have a 900ms breathing pulse.
-- **Click any hexagon** → Herdr's native **`terminal.peek`** popup opens over swarm, with its own header (`↗ go to` if the terminal has a pane, `↗ keep` if it is a pane-less sub-agent).
-  - Clicking `go to` / `keep` switches to that terminal's tab and automatically closes the swarm overlay underneath.
-  - Closing peek normally (✕ / Esc) returns to swarm.
-- Optional terminal labels improve grouping: `role=leader`, `project=<name>`, `task=<title>`; otherwise swarm falls back to titles, names, cwd and space names.
+**Manual sync / updating:**
 
-## Files
+- The picker and sync are only triggered when no leader space exists. If a leader space already exists, the entry just switches to it.
+- To force a re-sync after changing the bundled files: move or close the leader space so no leader space exists, make sure the target marker differs from source `VERSION` (or remove `~/herdr-swarm-leader/.swarm-leader-version`), then click the entry again. The version marker drives whether managed files are copied; `LESSONS.md` is still preserved if present.
+- Template only: `node ~/herdr-swarm-leader/scripts/install.mjs`.
+- Manual full copy (preserve `LESSONS.md` and other extra files): copy managed files from Herdr's app home `mods/swarm/swarm-leader/` (`AGENTS.md`, `VERSION`, `templates/worker.md`, `scripts/install.mjs`) over `~/herdr-swarm-leader/` without replacing `LESSONS.md`, update `.swarm-leader-version`, then run the installer script.
 
-```text
-layouts/swarm.json       Herdr layout (clone of main + sidebar swarm-entry block)
-mods/swarm/mod.json      mod manifest: overlay 904×625, palette entry "打开 swarm"
-mods/swarm/main.js       overlay + sidebar entry + native terminal.peek watcher
-mods/swarm/hex.svg       sidebar entry icon
-preview.png              anonymized preview screenshot
-RECIPE.md                full six-section build brief
-README.md                this file
-.gitignore
-```
+## Swarm page
+
+- A regular tab whose only pane is `mod: "swarm"` with `props: { part: "page" }`; not an overlay.
+- Header: title `swarm`, status chips (`all`, `working`, `blocked`, `done`, `idle`, `error`) with counts; clicking filters the graph.
+- Honeycomb canvas scales with the pane size (0.45–1.35); leader is inferred (most descendants / pinned / working / first), projects and tasks fall back through labels, pane cwd, `hc`, and space names.
+- Clicking a node runs native `terminal.peek { terminal }`; the shipped peek popup handles “go to” / “keep” / close. No custom peek view.
+- Live refresh every 1.2 s via `hc ls --json` (paused while the window is hidden); `hc get` enriches parented workers on status changes / every 12 s. Pane agents read Herdr `agents()`. If `hc` is unavailable, live Herdr data is still shown.
+
+## Limitations and risks
+
+- `swarm-tabs` is a clone of Herdr's `sheet-tabs`; if Herdr changes its tab bar internals, the clone may need updating. The only intentional difference is the `mod === "swarm"` hex-icon fallback.
+- Sync runs only in branch 2 (no leader space yet) on entry click. Existing leader spaces do not auto-sync on entry; update manually as above.
+- The bundled `worker.md` overwrites `<herdr-core>/templates/worker.md`.
+- Unix template path assumes `~/.config/herdr-core/templates` (per the bundled kit's convention); Windows resolves `%APPDATA%` via PowerShell.
+- `syncLeader` needs `readTextFile` + `exec` with PowerShell on Windows or `sh`/`cp` on macOS/Linux. If all leader-space candidates are closed or moved away, the entry will sync again and open the picker.
+- Picker lists only agents that `knownAgents()` reports as installed; detection is cached in shared state `swarm.agents` while the app runs/changes.
+- Page layout targets desktop pane sizes; very small panes clamp the scale at 0.45.
+
+## License
+
+Apache-2.0. See [`LICENSE`](LICENSE). The bundled `swarm-leader` files are sanitized from an older leader kit and distributed under the same license.

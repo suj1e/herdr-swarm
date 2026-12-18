@@ -4,6 +4,8 @@ A Herdr layout + mod: a honeycomb overview of leader / worker agents as a **nati
 
 ![swarm page preview: honeycomb of leader and worker agents](preview.png)
 
+<sub>Preview mock uses the agents' own marks; sources and licenses are in [`assets/agent-icons/NOTICE.md`](assets/agent-icons/NOTICE.md).</sub>
+
 ## What you get
 
 - **Layout** `layouts/swarm.json` — a personal clone of Herdr's `main` layout with:

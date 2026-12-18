@@ -2,7 +2,7 @@
 
 A Herdr layout + mod: a honeycomb overview of leader / worker agents as a **native tab page**, a sidebar **swarm** entry, and a starter flow for a new leader session using a bundled, sanitized leader kit (`swarm-leader`).
 
-![swarm preview](preview.png)
+![swarm page preview](preview.png)
 
 ## What you get
 
